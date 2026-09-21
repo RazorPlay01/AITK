@@ -194,10 +194,28 @@ public abstract class GenericStuckInBodyLayer<S extends LivingEntityRenderState,
 			float dirXZ = Mth.sqrt(dirX * dirX + dirZ * dirZ);
 			float rotY = (float) (Math.atan2(dirX, dirZ) * 180.0F / Math.PI);
 			float rotX = (float) (Math.atan2(dirY, dirXZ) * 180.0F / Math.PI);
-			poseStack.mulPose(Axis.YP.rotationDegrees(rotY - 90.0F));
+			//? if >=26.3 {
+			poseStack.rotateDegrees(Axis.YP, rotY - 90.0F);
+			poseStack.rotateDegrees(Axis.ZP, rotX);
+			//? }
+			//? if <26.3 {
+			/*poseStack.mulPose(Axis.YP.rotationDegrees(rotY - 90.0F));
 			poseStack.mulPose(Axis.ZP.rotationDegrees(rotX));
+			*///? }
 
+			//? if >=26.3 {
 			submitNodeCollector.submitModel(
+					this.model,
+					this.modelState,
+					poseStack,
+					this.model.renderType(this.texture),
+					lightCoords,
+					net.minecraft.client.renderer.texture.OverlayTexture.NO_OVERLAY,
+					state.outlineColor
+			);
+			//? }
+			//? if <26.3 {
+			/*submitNodeCollector.submitModel(
 					this.model,
 					this.modelState,
 					poseStack,
@@ -207,6 +225,7 @@ public abstract class GenericStuckInBodyLayer<S extends LivingEntityRenderState,
 					state.outlineColor,
 					null
 			);
+			*///? }
 
 			poseStack.popPose();
 		}
