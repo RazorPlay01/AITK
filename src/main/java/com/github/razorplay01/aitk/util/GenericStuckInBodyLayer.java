@@ -17,9 +17,14 @@ import java.util.List;
 
 //? if >=1.21.2 {
 import com.mojang.math.Axis;
+import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.SubmitNodeCollector;
 import net.minecraft.client.renderer.entity.state.LivingEntityRenderState;
+import net.minecraft.client.renderer.item.ItemStackRenderState;
+import net.minecraft.client.renderer.texture.OverlayTexture;
 import net.minecraft.util.Util;
+import net.minecraft.world.item.ItemDisplayContext;
+import net.minecraft.world.item.Items;
 import org.jspecify.annotations.NonNull;
 import org.joml.Matrix4f;
 import org.joml.Vector3f;
@@ -52,7 +57,6 @@ import static com.github.razorplay01.aitk.util.Util.bestFromListMutable;
 		com.github.razorplay01.aitk.mixin.AgeableListModelAccessor ageableListModelAccessor =
 				(com.github.razorplay01.aitk.mixin.AgeableListModelAccessor) this.getParentModel();
 
-		// Tops de la jerarquía (equivalente a partir del root en 1.21.2+)
 		List<ModelPart> topParts = new ArrayList<>();
 		topParts.addAll(makeCollection(ageableListModelAccessor.aitk$headParts()));
 		topParts.addAll(makeCollection(ageableListModelAccessor.aitk$bodyParts()));
@@ -78,7 +82,7 @@ import static com.github.razorplay01.aitk.util.Util.bestFromListMutable;
 			}
 
 			ModelPart modelPart = pair.getFirst();
-			pair.getSecond().run(); // cadena completa padres → hijo
+			pair.getSecond().run();
 
 			if (((ModelPartAccessor) (Object) modelPart).aitk$getCubes().isEmpty()) {
 				poseStack.popPose();
@@ -97,21 +101,16 @@ import static com.github.razorplay01.aitk.util.Util.bestFromListMutable;
 
 			poseStack.translate(x, y, z);
 
+			// Inversión de escala simple para versiones antiguas (usa getScale del entity)
+			float scale = livingEntity.getScale();
+			if (scale != 1.0F && scale > 0.0F) {
+				float inv = 1.0F / scale;
+				poseStack.scale(inv, inv, inv);
+			}
+
 			float dirX = -1.0F * (f * 2.0F - 1.0F);
 			float dirY = -1.0F * (f1 * 2.0F - 1.0F);
 			float dirZ = -1.0F * (f2 * 2.0F - 1.0F);
-
-			// Invertir la escala real del PoseStack (Ghast 4.5x, Wither, etc.)
-			Matrix4f matrix = poseStack.last().pose();
-			float sx = new Vector3f(matrix.m00(), matrix.m10(), matrix.m20()).length();
-			float sy = new Vector3f(matrix.m01(), matrix.m11(), matrix.m21()).length();
-			float sz = new Vector3f(matrix.m02(), matrix.m12(), matrix.m22()).length();
-			float currentScale = (sx + sy + sz) / 3.0F;
-
-			if (currentScale > 0.001F && Math.abs(currentScale - 1.0F) > 0.001F) {
-				float inv = 1.0F / currentScale;
-				poseStack.scale(inv, inv, inv);
-			}
 
 			this.renderStuckItem(poseStack, buffer, packedLight, livingEntity, dirX, dirY, dirZ, partialTick);
 
@@ -120,7 +119,7 @@ import static com.github.razorplay01.aitk.util.Util.bestFromListMutable;
 	}
 
 	public static <E> Collection<E> makeCollection(Iterable<E> iter) {
-		Collection<E> list = new ArrayList<E>();
+		Collection<E> list = new ArrayList<>();
 		for (E item : iter) {
 			list.add(item);
 		}
@@ -138,6 +137,9 @@ public abstract class GenericStuckInBodyLayer<S extends LivingEntityRenderState,
 	private final net.minecraft.client.model.Model<R> model;
 	private final R modelState;
 	private final net.minecraft.resources.Identifier texture;
+
+	// Cache del ItemStackRenderState para TwoD
+	private final ItemStackRenderState twoDStack = new ItemStackRenderState();
 
 	protected GenericStuckInBodyLayer(
 			LivingEntityRenderer<?, S, M> renderer,
@@ -168,7 +170,6 @@ public abstract class GenericStuckInBodyLayer<S extends LivingEntityRenderState,
 		for (int i = 0; i < count; i++) {
 			poseStack.pushPose();
 
-			// Semilla por flecha para repartir partes de forma estable
 			java.util.Random partRand = new java.util.Random(i);
 			com.mojang.datafixers.util.Pair<ModelPart, Runnable> pair = bestFromListMutable(
 					new ArrayList<>(List.of(root)),
@@ -202,7 +203,7 @@ public abstract class GenericStuckInBodyLayer<S extends LivingEntityRenderState,
 					Mth.lerp(midZ, cube.minZ, cube.maxZ) / 16.0F
 			);
 
-			// === Invertir la escala real del PoseStack (Ghast 4.5x, Wither, etc.) ===
+			// === Invertir la escala real del PoseStack (Ghast, Wither, etc.) ===
 			Matrix4f matrix = poseStack.last().pose();
 			float sx = new Vector3f(matrix.m00(), matrix.m10(), matrix.m20()).length();
 			float sy = new Vector3f(matrix.m01(), matrix.m11(), matrix.m21()).length();
@@ -213,7 +214,7 @@ public abstract class GenericStuckInBodyLayer<S extends LivingEntityRenderState,
 				float inv = 1.0F / currentScale;
 				poseStack.scale(inv, inv, inv);
 			}
-			// ========================================================================
+			// ====================================================================
 
 			float dirX = -(midX * 2.0F - 1.0F);
 			float dirY = -(midY * 2.0F - 1.0F);
@@ -222,11 +223,50 @@ public abstract class GenericStuckInBodyLayer<S extends LivingEntityRenderState,
 			float rotY = (float) (Math.atan2(dirX, dirZ) * 180.0F / Math.PI);
 			float rotX = (float) (Math.atan2(dirY, dirXZ) * 180.0F / Math.PI);
 
+			// === Compatibilidad TwoD Projectiles ===
+			if (TwoDCompat.isLoaded() && TwoDCompat.shouldRenderTwoDArrow()) {
+				try {
+					Minecraft.getInstance().getItemModelResolver().updateForNonLiving(
+							this.twoDStack,
+							Items.ARROW.getDefaultInstance(),
+							ItemDisplayContext.GROUND,
+							Minecraft.getInstance().player
+					);
+
+					float arrowScale = TwoDCompat.getArrowScale();
+					float arrowOffset = TwoDCompat.getArrowOffset();
+					float arrowAngle = TwoDCompat.getArrowAngle();
+
+					poseStack.scale(arrowScale, arrowScale, arrowScale);
+
+					//? if >=26.3 {
+					poseStack.rotateDegrees(Axis.YP, rotY - 90.0F);
+					poseStack.rotateDegrees(Axis.ZP, rotX + arrowAngle);
+					//? } else {
+					/*poseStack.mulPose(Axis.YP.rotationDegrees(rotY - 90.0F));
+					poseStack.mulPose(Axis.ZP.rotationDegrees(rotX + arrowAngle));
+					*///? }
+
+					float radiansZ = (float) Math.toRadians(arrowAngle);
+					float offsetX = -(float) Math.cos(radiansZ) * arrowOffset;
+					float offsetY = (float) Math.sin(radiansZ) * arrowOffset;
+
+					poseStack.translate(offsetX, -0.125F + offsetY, 0.0F);
+
+					this.twoDStack.submit(poseStack, submitNodeCollector, lightCoords, OverlayTexture.NO_OVERLAY, state.outlineColor);
+
+					poseStack.popPose();
+					continue;
+				} catch (Throwable ignored) {
+					// Si falla, caemos al render 3D
+				}
+			}
+			// ========================================
+
 			//? if >=26.3 {
 			poseStack.rotateDegrees(Axis.YP, rotY - 90.0F);
 			poseStack.rotateDegrees(Axis.ZP, rotX);
-			//? }
-			//? if <26.3 {
+			//? } else {
 			/*poseStack.mulPose(Axis.YP.rotationDegrees(rotY - 90.0F));
 			poseStack.mulPose(Axis.ZP.rotationDegrees(rotX));
 			*///? }
@@ -238,18 +278,17 @@ public abstract class GenericStuckInBodyLayer<S extends LivingEntityRenderState,
 					poseStack,
 					this.model.renderType(this.texture),
 					lightCoords,
-					net.minecraft.client.renderer.texture.OverlayTexture.NO_OVERLAY,
+					OverlayTexture.NO_OVERLAY,
 					state.outlineColor
 			);
-			//? }
-			//? if <26.3 {
+			//? } else {
 			/*submitNodeCollector.submitModel(
 					this.model,
 					this.modelState,
 					poseStack,
 					this.model.renderType(this.texture),
 					lightCoords,
-					net.minecraft.client.renderer.texture.OverlayTexture.NO_OVERLAY,
+					OverlayTexture.NO_OVERLAY,
 					state.outlineColor,
 					null
 			);
