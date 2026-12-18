@@ -21,6 +21,8 @@ import net.minecraft.client.renderer.SubmitNodeCollector;
 import net.minecraft.client.renderer.entity.state.LivingEntityRenderState;
 import net.minecraft.util.Util;
 import org.jspecify.annotations.NonNull;
+import org.joml.Matrix4f;
+import org.joml.Vector3f;
 //? }
 import static com.github.razorplay01.aitk.util.Util.bestFromListMutable;
 
@@ -98,6 +100,18 @@ import static com.github.razorplay01.aitk.util.Util.bestFromListMutable;
 			float dirX = -1.0F * (f * 2.0F - 1.0F);
 			float dirY = -1.0F * (f1 * 2.0F - 1.0F);
 			float dirZ = -1.0F * (f2 * 2.0F - 1.0F);
+
+			// Invertir la escala real del PoseStack (Ghast 4.5x, Wither, etc.)
+			Matrix4f matrix = poseStack.last().pose();
+			float sx = new Vector3f(matrix.m00(), matrix.m10(), matrix.m20()).length();
+			float sy = new Vector3f(matrix.m01(), matrix.m11(), matrix.m21()).length();
+			float sz = new Vector3f(matrix.m02(), matrix.m12(), matrix.m22()).length();
+			float currentScale = (sx + sy + sz) / 3.0F;
+
+			if (currentScale > 0.001F && Math.abs(currentScale - 1.0F) > 0.001F) {
+				float inv = 1.0F / currentScale;
+				poseStack.scale(inv, inv, inv);
+			}
 
 			this.renderStuckItem(poseStack, buffer, packedLight, livingEntity, dirX, dirY, dirZ, partialTick);
 
@@ -188,12 +202,26 @@ public abstract class GenericStuckInBodyLayer<S extends LivingEntityRenderState,
 					Mth.lerp(midZ, cube.minZ, cube.maxZ) / 16.0F
 			);
 
+			// === Invertir la escala real del PoseStack (Ghast 4.5x, Wither, etc.) ===
+			Matrix4f matrix = poseStack.last().pose();
+			float sx = new Vector3f(matrix.m00(), matrix.m10(), matrix.m20()).length();
+			float sy = new Vector3f(matrix.m01(), matrix.m11(), matrix.m21()).length();
+			float sz = new Vector3f(matrix.m02(), matrix.m12(), matrix.m22()).length();
+			float currentScale = (sx + sy + sz) / 3.0F;
+
+			if (currentScale > 0.001F && Math.abs(currentScale - 1.0F) > 0.001F) {
+				float inv = 1.0F / currentScale;
+				poseStack.scale(inv, inv, inv);
+			}
+			// ========================================================================
+
 			float dirX = -(midX * 2.0F - 1.0F);
 			float dirY = -(midY * 2.0F - 1.0F);
 			float dirZ = -(midZ * 2.0F - 1.0F);
 			float dirXZ = Mth.sqrt(dirX * dirX + dirZ * dirZ);
 			float rotY = (float) (Math.atan2(dirX, dirZ) * 180.0F / Math.PI);
 			float rotX = (float) (Math.atan2(dirY, dirXZ) * 180.0F / Math.PI);
+
 			//? if >=26.3 {
 			poseStack.rotateDegrees(Axis.YP, rotY - 90.0F);
 			poseStack.rotateDegrees(Axis.ZP, rotX);

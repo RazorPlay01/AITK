@@ -2,6 +2,7 @@ package com.github.razorplay01.aitk;
 
 import com.github.razorplay01.aitk.platform.Platform;
 
+import net.minecraft.client.renderer.entity.GhastRenderer;
 import net.minecraft.resources.Identifier;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
